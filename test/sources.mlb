@@ -1,0 +1,13 @@
+(* Test executable basis: the MVCC library plus the harness, helpers, and
+   per-feature suites. *)
+$(SML_LIB)/basis/basis.mlb
+
+../src/mvcc.mlb
+
+harness.sml
+support.sml
+test_snapshot.sml
+test_conflict.sml
+test_gc.sml
+entry.sml
+main.sml
