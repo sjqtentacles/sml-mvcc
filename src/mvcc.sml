@@ -37,6 +37,11 @@ structure Mvcc :> MVCC =
 struct
   type txid = int
 
+  exception Exhausted
+
+  (* The same bound on every compiler, whatever the width of its `int`. *)
+  val maxTx = 2147483647
+
   (* A live transaction: the version it snapshotted at, and its buffered
      writes (key -> value), newest binding for a key kept at the front. *)
   type txn = { snapshot : int, writes : (string * string) list }
@@ -79,6 +84,9 @@ struct
   fun begin (s : t) : txid * t =
     let
       val tx = #nextTx s
+      (* Each successful commit uses up a txid, so this also bounds
+         `commitVer`. *)
+      val () = if tx >= maxTx then raise Exhausted else ()
       val txn = { snapshot = #commitVer s, writes = [] }
     in
       ( tx
@@ -180,13 +188,15 @@ struct
   (* The set of versions that must survive for a key is exactly:
        - every version each live transaction currently reads (the newest at or
          before that transaction's snapshot), so no live read changes; plus
+       - the newest version at or below the low-water snapshot (defined next),
+         which transactions begun later may read; plus
        - every version strictly newer than the low-water snapshot among the
          live transactions with id <= `tx`, which is what authorises reclaiming
          the strictly-older ones.
      Equivalently we keep a version iff it is newer than the low-water mark or
-     it is the newest version at or below some live snapshot. We characterise
-     the survivors directly: a version `ver` of key `k` is kept iff some live
-     transaction reads it, or `ver` is above the gc low-water mark. *)
+     it is the newest version at or below the low-water mark or some live
+     snapshot. The newest version of a key therefore always survives, which is
+     also what conflict detection relies on. *)
 
   (* Minimum snapshot over the live transactions selected by `pred`, or NONE
      if none match. *)
@@ -212,21 +222,22 @@ struct
           SOME m => m
         | NONE => #commitVer s
 
-      (* For every live transaction, the exact version of `history` it reads,
-         so gc never changes a live read regardless of the low-water. *)
-      fun versionsReadByLive history =
+      (* The version of `history` at the low-water mark, and for every live
+         transaction the exact version it reads, so gc never changes a live
+         read regardless of the low-water. *)
+      fun versionsRead history =
         List.foldl
-          (fn ((_, {snapshot, ...}), acc) =>
+          (fn (snapshot, acc) =>
              case List.find (fn (ver, _) => ver <= snapshot) history of
                SOME (ver, _) => if List.exists (fn x => x = ver) acc
                                 then acc else ver :: acc
              | NONE => acc)
           []
-          (#live s)
+          (lowWater :: List.map (fn (_, txn : txn) => #snapshot txn) (#live s))
 
       fun keepHistory history =
         let
-          val needed = versionsReadByLive history
+          val needed = versionsRead history
         in
           List.filter
             (fn (ver, _) =>

@@ -100,6 +100,39 @@ struct
                  (SOME "u1", M.read w oldTx "k")
       val () = checkRead "new txn still sees u3"
                  (SOME "u3", M.read w newTx "k")
+
+      val () = Harness.section "gc on an idle store keeps the newest version"
+      val i = M.gc (put M.empty "k" "a") 1
+      val (it, i) = M.begin i
+      val () = checkRead "single version survives" (SOME "a", M.read i it "k")
+      val i = put (put (put M.empty "k" "a") "j" "x") "k" "b"
+      val i = M.gc i 1000
+      val (it, i) = M.begin i
+      val () = checkRead "tip of two versions survives"
+                 (SOME "b", M.read i it "k")
+      val () = checkRead "other key survives" (SOME "x", M.read i it "j")
+      val i = M.gc (M.gc (M.abort i it) 0) 0
+      val () = checkRead "still there after repeated gc"
+                 (SOME "b", M.read i 0 "k")
+
+      val () = Harness.section "gc when every live transaction is above tx"
+      val h = put M.empty "k" "a"
+      val (high, h) = M.begin h           (* txid 2, sees a *)
+      val h = put h "k" "b"
+      val h = M.gc h 1
+      val () = checkRead "live txn above tx still sees a"
+                 (SOME "a", M.read h high "k")
+      val (later, h) = M.begin h
+      val () = checkRead "later txn sees b" (SOME "b", M.read h later "k")
+      (* the version that makes `high` conflict must not be reclaimed *)
+      val h = M.write h high "k" "lost"
+      val (h, ok) = M.commit h high
+      val () = Harness.checkBool "conflict is still detected" (false, ok)
+      val () = checkRead "committed value is not overwritten"
+                 (SOME "b", M.read h 0 "k")
+      val h = M.gc h 1000                 (* `later` alone holds b *)
+      val () = checkRead "b survives gc below its reader"
+                 (SOME "b", M.read h later "k")
     in
       ()
     end
