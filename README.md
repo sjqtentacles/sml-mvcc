@@ -98,8 +98,9 @@ val gc     : t -> txid -> t                          (* reclaim unreachable vers
   of committed versions, each tagged with the commit version at which it became
   visible.
 - **`begin`** captures a *snapshot* equal to the store's current commit version
-  and hands out a dense, never-reused `txid`. It raises `Exhausted` after
-  2,147,483,646 transactions, on every compiler.
+  and hands out a dense, never-reused `txid`. It raises `Exhausted` once
+  the txids below `Int.maxInt` are used up: after 2,147,483,646 transactions
+  with MLton's default 32-bit `int`, practically never on Poly/ML.
 - **`read`** returns the transaction's own buffered write for the key if it has
   one (read-your-writes), otherwise the newest committed version at or before
   its snapshot, otherwise `NONE`. A read therefore never observes writes

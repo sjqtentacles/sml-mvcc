@@ -39,9 +39,6 @@ struct
 
   exception Exhausted
 
-  (* The same bound on every compiler, whatever the width of its `int`. *)
-  val maxTx = 2147483647
-
   (* A live transaction: the version it snapshotted at, and its buffered
      writes (key -> value), newest binding for a key kept at the front. *)
   type txn = { snapshot : int, writes : (string * string) list }
@@ -86,7 +83,7 @@ struct
       val tx = #nextTx s
       (* Each successful commit uses up a txid, so this also bounds
          `commitVer`. *)
-      val () = if tx >= maxTx then raise Exhausted else ()
+      val () = if SOME tx = Int.maxInt then raise Exhausted else ()
       val txn = { snapshot = #commitVer s, writes = [] }
     in
       ( tx

@@ -50,8 +50,9 @@ sig
   (* Transaction identifier, handed out by `begin`. *)
   type txid = int
 
-  (* Raised by `begin` once the txids 1 .. 2147483646 have all been handed out.
-     The limit is the same on every compiler. *)
+  (* Raised by `begin` once every txid below `Int.maxInt` has been handed out:
+     after 2147483646 transactions where `int` has 32 bits (MLton's default),
+     and practically never on Poly/ML. *)
   exception Exhausted
 
   (* The empty store: no keys, no history, no live transactions, commit
