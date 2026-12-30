@@ -12,7 +12,7 @@ and **deterministic**, byte-identically under both
 
 ## Status
 
-- 45 assertions, green on MLton and Poly/ML.
+- 54 assertions, green on MLton and Poly/ML.
 - Basis library only; no vendored dependencies, builds standalone.
 - Pure and deterministic across compilers: no FFI, no wall-clock, no ambient
   randomness, no threads. The same sequence of operations always yields the
@@ -81,6 +81,7 @@ val (store, b)  = Mvcc.commit store t2           (* b = false — conflict *)
 (* the store (abstract) and transaction ids *)
 type t
 type txid = int
+exception Exhausted                                 (* no txid left                 *)
 
 val empty  : t
 val begin  : t -> txid * t                          (* snapshot at current version *)
@@ -97,7 +98,9 @@ val gc     : t -> txid -> t                          (* reclaim unreachable vers
   of committed versions, each tagged with the commit version at which it became
   visible.
 - **`begin`** captures a *snapshot* equal to the store's current commit version
-  and hands out a dense, never-reused `txid`.
+  and hands out a dense, never-reused `txid`. It raises `Exhausted` once
+  the txids below `Int.maxInt` are used up: after 2,147,483,646 transactions
+  with MLton's default 32-bit `int`, practically never on Poly/ML.
 - **`read`** returns the transaction's own buffered write for the key if it has
   one (read-your-writes), otherwise the newest committed version at or before
   its snapshot, otherwise `NONE`. A read therefore never observes writes
@@ -113,7 +116,8 @@ val gc     : t -> txid -> t                          (* reclaim unreachable vers
 - **`abort`** discards the transaction and its buffered writes.
 - **`gc s tx`** drops committed versions that no live snapshot whose owning
   transaction has id at or below `tx` can ever observe again, while preserving
-  every value any live transaction still reads. It is idempotent.
+  every value any live transaction still reads and the newest version of every
+  key. It is idempotent.
 - Operating on an unknown, committed, or aborted `txid` is a no-op of the
   appropriate shape: `read` returns the current snapshot view, `write`/`abort`
   return the store unchanged, and `commit` returns `(store, true)` publishing
@@ -129,7 +133,7 @@ make example     # build + run examples/demo.sml
 make clean
 ```
 
-Both compilers run the same strict-TDD suite (45 assertions): snapshot reads
+Both compilers run the same strict-TDD suite (54 assertions): snapshot reads
 ignore writes committed after `begin`, transactions see their own buffered
 writes, write-write conflicts abort the second committer while disjoint commits
 both succeed, and `gc` reclaims old versions while preserving every value a

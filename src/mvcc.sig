@@ -50,13 +50,19 @@ sig
   (* Transaction identifier, handed out by `begin`. *)
   type txid = int
 
+  (* Raised by `begin` once every txid below `Int.maxInt` has been handed out:
+     after 2147483646 transactions where `int` has 32 bits (MLton's default),
+     and practically never on Poly/ML. *)
+  exception Exhausted
+
   (* The empty store: no keys, no history, no live transactions, commit
      version 0. *)
   val empty : t
 
   (* `begin s` opens a new transaction against `s`, capturing a snapshot at the
      store's current commit version. Returns the fresh `txid` and the updated
-     store that now tracks the live transaction. *)
+     store that now tracks the live transaction. Raises `Exhausted` when no txid
+     is left. *)
   val begin : t -> txid * t
 
   (* `read s tx k` is the value of key `k` as seen by transaction `tx`: the
@@ -84,10 +90,12 @@ sig
   val abort : t -> txid -> t
 
   (* `gc s tx` reclaims committed versions that can no longer be observed by
-     any live snapshot whose owning transaction has id at or below `tx`. For
+     any live snapshot whose owning transaction has id at or below `tx` (if
+     there is none, the low-water snapshot is the current commit version). For
      each key it keeps every version newer than that low-water snapshot plus
      the single newest version at or below it (the one such snapshots still
-     read), discarding strictly older versions. Reads of every live
-     transaction at or below `tx` are preserved exactly. *)
+     read), discarding strictly older versions that no live transaction reads.
+     Reads of every live transaction and of every transaction begun later, and
+     the outcome of later commits, are preserved exactly. *)
   val gc : t -> txid -> t
 end
